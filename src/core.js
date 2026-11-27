@@ -1,10 +1,15 @@
-/* RE:ESG 마음루틴 v3.0.1-beta */
+/* RE:ESG 마음루틴 v3.1.1 */
 (() => {
   'use strict';
 
-  const VERSION = '3.0.1-beta';
+  const VERSION = '3.1.1';
   const SITE = 'https://meeyann.github.io/tracker/';
+  const HOME = 'https://meeyann.github.io/re-esg/';
+  const MINDGARDEN = 'https://meeyann.github.io/mindgarden/';
+  const HUB = 'https://meeyann.github.io/hub/';
+  // 기관 문의 폼과 기관 제안서 요청 폼입니다. 실천 기록 제출 주소로 쓰지 않습니다.
   const INQUIRY = 'https://tally.so/r/rjV205';
+  const PROPOSAL = 'https://tally.so/r/dWlQKN';
   const DAYS = [0, 7, 30];
   const DAY_LABELS = { 0: '시작 카드', 7: '7일 돌아보기', 30: '30일 돌아보기' };
   const CARD_TYPES = { 0: 'start', 7: 'day7', 30: 'day30' };
@@ -12,6 +17,11 @@
   const URL_LIMIT = 24000;
   const NEW_URL_LIMIT = 2048;
   const TEXT_LIMIT = 2500000;
+  const PRACTICES = ['root3', 'day7', 'day30'];
+  const PRACTICE_LABELS = { root3: '3회 실천', day7: '7일 루틴과 회고', day30: '30일 루틴과 회고' };
+  const BADGES = { root3: '작은 뿌리', day7: '7일의 성장', day30: '30일의 숲' };
+  const PRACTICE_MINIMUM_DAYS = { root3: 2, day7: 7, day30: 30 };
+  const PRACTICE_NOTICE = '실천 확인은 참여자의 자기보고 기록을 바탕으로 하며 객관적 행동 검증이나 심리적 효과 인증을 의미하지 않습니다.';
 
   function object(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -95,6 +105,15 @@
     invariant(validDate(value) && Number.isSafeInteger(days), '달력 날짜를 확인해 주세요.');
     const [year, month, day] = value.split('-').map(Number);
     return civilDate(year, month, day + days).toISOString().slice(0, 10);
+  }
+
+  function daysBetween(from, to) {
+    invariant(validDate(from) && validDate(to), '달력 날짜를 확인해 주세요.');
+    const time = value => {
+      const [year, month, day] = value.split('-').map(Number);
+      return civilDate(year, month, day).getTime();
+    };
+    return Math.round((time(to) - time(from)) / 86400000);
   }
 
   function weekday(value) {
@@ -182,8 +201,44 @@
     return data;
   }
 
+  // v3 실천 요약은 기간·횟수·상태가 서로 맞는지만 확인합니다. 링크는 누구나 만들 수 있으므로 실제 실천을 검증하지 않습니다.
+  function validatePractice(data) {
+    const has = key => Object.hasOwn(data, key);
+    invariant(only(data, ['v', 'kind', 'shareScope', 'generatedAt', 'practice', 'status', 'records', 'reflected',
+      'completedOn', 'period', 'programCode', 'participantCode']) && data.kind === 'practice' &&
+      validInstant(data.generatedAt) && ['link', 'workshop'].includes(data.shareScope), '실천 요약 형식이 올바르지 않습니다.');
+    invariant(PRACTICES.includes(data.practice), '실천 요약의 유형을 확인할 수 없습니다.', 'unknown-day');
+    const complete = data.status === 'complete';
+    invariant(['complete', 'progress'].includes(data.status) && Number.isSafeInteger(data.records) &&
+      data.records >= 0 && data.records <= 5000, '실천 요약의 상태나 기록 횟수가 올바르지 않습니다.');
+    invariant(data.practice === 'root3' ? !has('reflected') : typeof data.reflected === 'boolean',
+      '회고 작성 여부 형식이 올바르지 않습니다.');
+    invariant(complete ? validDate(data.completedOn) : !has('completedOn'), '완료일 형식이 올바르지 않습니다.');
+    invariant(data.shareScope === 'workshop' ? has('period') : !has('programCode'), '공유 범위에 맞지 않는 항목이 있습니다.');
+    invariant((!has('programCode') || safeCode(data.programCode)) &&
+      (!has('participantCode') || safeCode(data.participantCode)), '프로그램 코드나 참여자 코드 형식을 확인해 주세요.');
+    if (data.practice === 'root3') {
+      invariant(complete ? data.records >= 3 : data.records < 3, '3회 실천 요약의 기록 횟수와 상태가 맞지 않습니다.');
+    } else {
+      invariant(!complete || data.reflected, '회고 작성 없이 완료로 표시된 요약입니다.');
+    }
+    const latest = addDays(data.generatedAt.slice(0, 10), 1);
+    invariant(!complete || data.completedOn <= latest, '완료일이 요약 생성 시각보다 늦습니다.');
+    if (has('period')) {
+      const period = data.period;
+      invariant(only(period, ['start', 'end']) && validDate(period.start) && validDate(period.end) &&
+        period.start <= period.end && period.end <= latest && daysBetween(period.start, period.end) <= 3700,
+      '실천 기간 형식이 올바르지 않습니다.');
+      invariant(data.records <= daysBetween(period.start, period.end) + 1, '실천 기간보다 기록 횟수가 많습니다.');
+      invariant(!complete || (period.end === data.completedOn &&
+        daysBetween(period.start, period.end) >= PRACTICE_MINIMUM_DAYS[data.practice]), '완료일과 실천 기간이 기준과 맞지 않습니다.');
+    }
+    return data;
+  }
+
   function validateShare(data) {
-    invariant(object(data) && [1, 2].includes(data.v), '지원하는 공유 카드 버전이 아닙니다.');
+    invariant(object(data) && [1, 2, 3].includes(data.v), '지원하는 공유 카드 버전이 아닙니다.');
+    if (data.v === 3) return validatePractice(data);
     invariant(DAYS.includes(data.day), '공유 카드의 단계를 확인할 수 없습니다.', 'unknown-day');
     if (data.v === 1) return validateLegacyShare(data);
     invariant(only(data, ['v', 'day', 'shareScope', 'generatedAt', 'cardType', 'summary']) &&
@@ -218,8 +273,9 @@
     const payload = validateShare(decodeToken(url.hash.slice(7)));
     invariant(payload.v === 1 || input.length <= NEW_URL_LIMIT, '새 공유 링크가 너무 깁니다.');
     const queryDays = url.searchParams.getAll('day');
-    invariant(!queryDays.length || (queryDays.length === 1 && queryDays[0] === String(payload.day)),
-      '주소의 날짜 표시와 공유 카드의 단계가 다릅니다.');
+    invariant(payload.v === 3 ? !queryDays.length :
+      !queryDays.length || (queryDays.length === 1 && queryDays[0] === String(payload.day)),
+    '주소의 날짜 표시와 공유 카드의 단계가 다릅니다.');
     return { payload, url };
   }
 
@@ -231,6 +287,34 @@
     const url = SITE + '?day=' + payload.day + '#share=' + encodeToken(validateShare(payload));
     invariant(url.length <= NEW_URL_LIMIT, '공유 링크가 너무 깁니다.');
     return url;
+  }
+
+  function makePractice(fields, timestamp = new Date().toISOString()) {
+    const payload = {
+      v: 3, kind: 'practice', shareScope: fields.shareScope, generatedAt: timestamp, practice: fields.practice,
+      status: fields.status, records: fields.records,
+    };
+    for (const key of ['reflected', 'completedOn', 'period', 'programCode', 'participantCode']) {
+      if (fields[key] !== undefined && fields[key] !== null && fields[key] !== '') payload[key] = fields[key];
+    }
+    return validateShare(payload);
+  }
+
+  function practiceUrl(payload) {
+    const url = SITE + '#share=' + encodeToken(validateShare(payload));
+    invariant(url.length <= NEW_URL_LIMIT, '공유 링크가 너무 깁니다.');
+    return url;
+  }
+
+  // v1·v2는 Day 0/7/30, v3 실천 요약은 root3/day7/day30 유형을 돌려줍니다.
+  function stageOf(payload) {
+    return payload.v === 3 ? payload.practice : payload.day;
+  }
+
+  // 운영자가 승인한 전용 Tally 주소만 허용합니다. 기관 문의·제안서 폼은 막습니다.
+  function submissionForm(url) {
+    if (typeof url !== 'string' || !/^https:\/\/tally\.so\/r\/[a-z0-9]+$/i.test(url)) return false;
+    return ![INQUIRY, PROPOSAL].some(blocked => blocked.toLowerCase() === url.toLowerCase());
   }
 
   function csvCell(value) {
@@ -256,9 +340,10 @@
   }
 
   globalThis.ReesgCore = Object.freeze({
-    VERSION, SITE, INQUIRY, DAYS, DAY_LABELS, SELF_REPORT, URL_LIMIT, NEW_URL_LIMIT, TEXT_LIMIT,
+    VERSION, SITE, HOME, MINDGARDEN, HUB, INQUIRY, PROPOSAL, DAYS, DAY_LABELS, SELF_REPORT, URL_LIMIT, NEW_URL_LIMIT,
+    TEXT_LIMIT, PRACTICES, PRACTICE_LABELS, BADGES, PRACTICE_MINIMUM_DAYS, PRACTICE_NOTICE,
     object, str, only, invariant, parseJSON, uuid, localDate, validDate, validInstant,
-    addDays, weekday, koDate, timeZoneFor, dateAt, when, safeCode, encodeToken, officialUrl, readShare, makeShare,
-    shareUrl, csv, download,
+    addDays, daysBetween, weekday, koDate, timeZoneFor, dateAt, when, safeCode, encodeToken, officialUrl, readShare, makeShare,
+    shareUrl, makePractice, practiceUrl, stageOf, submissionForm, csv, download,
   });
 })();

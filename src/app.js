@@ -1,4 +1,4 @@
-/* RE:ESG 마음루틴 v3.0.1-beta · 화면과 사용자 작업 */
+/* RE:ESG 마음루틴 v3.1.1 · 화면과 사용자 작업 */
 (() => {
   'use strict';
 
@@ -24,6 +24,8 @@
   let storageError = '';
   let shareScreen = false;
   let toastTimer;
+  let demoState = null;
+  const standalone = document.documentElement.hasAttribute('data-standalone');
 
   function flash(copy) {
     clearTimeout(toastTimer);
@@ -55,6 +57,7 @@
 
   function navigate(page, params = {}) {
     if (dialog.open) dialog.close();
+    if (page !== 'practice') demoState = null;
     if (shareScreen) {
       const url = new URL(location.href);
       url.hash = '';
@@ -541,6 +544,7 @@
       el('div', { class: 'stack' },
         section('이 기기에 저장한 기록', [
           paragraph('내 기록은 이 기기 브라우저에 저장되며 자동 동기화되지 않습니다. 브라우저 데이터 삭제, 시크릿 모드 종료, 기기 교체로 기록이 사라질 수 있어요.'),
+          paragraph('이 기기의 저장은 암호화되지 않으며, 같은 기기와 브라우저를 쓰는 사람이 볼 수 있어요. 기관에 제출한 자료와 이 기기의 기록은 따로 관리되며, 기관 담당자나 운영자는 이 기기의 기록을 볼 수 없어요.', 'small muted'),
           buttons(button('전체 JSON 백업', () => requestBackup(), 'primary'), button('JSON 백업 복원', restore),
             button('개인 CSV 저장', () => exportV3('csv'))),
           paragraph('사진과 전체 복원 정보는 JSON에 들어갑니다. CSV는 개인 열람용이에요.', 'small muted'),
@@ -556,15 +560,37 @@
             ['G · Ground', '오늘 할 수 있는 작은 실천 정하기']]),
         ]),
         section('공유와 문의', [
-          paragraph('마음루틴은 자기이해와 일상 실천을 위한 비임상 기록 서비스예요. 기록카드에서 선택한 항목과 단계만 공유 링크에 들어갑니다.'),
+          paragraph('RE:ESG 마음루틴은 감정 인식, 자기 이해 및 일상적 실천을 돕는 교육 콘텐츠입니다. 심리검사, 의학적 진단, 전문 상담 또는 치료를 대체하지 않습니다.'),
+          paragraph('기록카드와 실천 요약에서 선택한 항목만 공유 링크에 들어갑니다. 공유 링크의 내용은 암호화되지 않아요.'),
           paragraph('워크숍 후속 기록은 원할 때 운영자가 안내한 경로로 직접 제출할 수 있어요.'),
           buttons(link('기관 문의 폼 ↗', C.INQUIRY), el('a', { class: 'btn ghost', href: 'mailto:amadolab.official@gmail.com' }, '아마도랩 이메일')),
+        ]),
+        section('RE:ESG 다른 공간', [
+          buttons(link('RE:ESG 공식 홈페이지 ↗', C.HOME)),
+          paragraph('오늘의 마음을 조금 더 편안하게 만나고 싶다면 마음정원에서 작은 휴식을 경험해 보세요.'),
+          buttons(link('마음정원 ↗', C.MINDGARDEN)),
+          paragraph('마음정원과 마음루틴의 기록은 서로 연결되지 않아요.', 'small muted'),
+          paragraph('교육기관 및 공공·복지기관을 위한 프로그램 소개와 교육교구 도입 안내를 확인할 수 있습니다.'),
+          buttons(link('RE:ESG 기관용 안내 허브 ↗', C.HUB)),
         ])));
+  }
+
+  function practicePage() {
+    return ReesgPractice.page(demoState || state, {
+      demo: !!demoState, standalone, now: () => new Date(), flash, showDialog, navigate, openRoutine, rerender: () => render(),
+      toggleDemo: () => {
+        demoState = demoState ? null : ReesgPractice.demoState();
+        render(true);
+      },
+    });
   }
 
   function renderBanner() {
     const report = state.migration;
     banner.replaceChildren();
+    if (standalone && location.protocol !== 'file:') {
+      banner.append(notice('이 화면은 단일 파일 체험본이에요. 배포용 index.html이 아니며, 실제 /tracker/ 사이트와 기록이 따로 저장돼요.', true));
+    }
     if (storageError) banner.append(notice(storageError, true));
     if (route.page !== 'home' || !report || storageError) return;
     if (report.status === 'invalid') {
@@ -576,7 +602,7 @@
   }
 
   const pages = {
-    home, records, settings, form: formView,
+    home, records, settings, practice: practicePage, form: formView,
     detail: () => detail(findRoutine(route.id)),
     archive: () => archiveDetail(state.archives.find(item => item.id === route.id)),
   };
@@ -614,6 +640,7 @@
       screen.replaceChildren(el('div', { class: 'page narrow stack' }, U.receipt(O.sharedReceipt(payload), true),
         payload.v === 1 ? paragraph('이 주소에 들어 있는 이전 기록을 읽기 전용으로 보여드려요.', 'small muted') :
           paragraph('참여자가 선택해 공유한 기록이에요.', 'small muted'),
+        payload.v === 3 ? paragraph(C.PRACTICE_NOTICE, 'small muted') : null,
         buttons(button('내 마음루틴으로', () => navigate('home')))));
     } catch (error) {
       screen.replaceChildren(el('div', { class: 'page narrow' }, pageHead('공유 카드를 열 수 없어요.', U.errorMessage(error)),

@@ -1,4 +1,4 @@
-/* RE:ESG 마음루틴 v3.0.1-beta · IndexedDB 저장 */
+/* RE:ESG 마음루틴 v3.1.1 · IndexedDB 저장 */
 (() => {
   'use strict';
 

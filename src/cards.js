@@ -1,4 +1,4 @@
-/* RE:ESG 마음루틴 v3.0.1-beta · 개인 출력과 외부 공유 */
+/* RE:ESG 마음루틴 v3.1.1 · 개인 출력과 외부 공유 */
 (() => {
   'use strict';
 
@@ -11,7 +11,7 @@
   function verifiedForm() {
     const { workshopFormUrl, workshopNotice } = ReesgConfig;
     if (!C.str(workshopNotice, 900, 1)) return null;
-    if (!/^https:\/\/tally\.so\/r\/[a-z0-9]+$/i.test(workshopFormUrl) || workshopFormUrl.toLowerCase() === C.INQUIRY.toLowerCase()) return null;
+    if (!C.submissionForm(workshopFormUrl)) return null;
     return { url: workshopFormUrl, notice: workshopNotice };
   }
 
@@ -107,6 +107,7 @@
     const form = el('form', { class: 'form-fields' },
       paragraph('링크에 넣을 항목을 직접 고를 수 있어요. 처음에는 기록카드 단계만 표시됩니다.', 'muted'),
       workshop ? paragraph('요약을 미리 보고 동의한 뒤 링크를 만들고 복사해 주세요. 복사한 링크는 운영자 안내 경로로 직접 전달할 수 있어요.', 'muted') : null,
+      workshop ? paragraph('실천 기간·기록 횟수·완료 여부가 담긴 활동 요약은 실천 인증 메뉴에서 만들 수 있어요.', 'small muted') : null,
       day ? notice(M.reflectionTiming(routine, routine.reflections['day' + day]).label) : null,
       day ? paragraph(C.SELF_REPORT, 'small muted') : null,
       title, includeCode, codeField, preview, shareHint(), confirm, error, buttons(submit('공유 링크 만들기')), result);

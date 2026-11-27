@@ -1,4 +1,4 @@
-/* RE:ESG 마음루틴 v3.0.1-beta · 상태와 데이터 검증 */
+/* RE:ESG 마음루틴 v3.1.1 · 상태와 데이터 검증 */
 (() => {
   'use strict';
 
@@ -356,10 +356,125 @@
     return { start, end, count: records.length, counts, description };
   }
 
+  // ---- v3.1.0 실천 여정: 저장하지 않고 현재 기록에서 매번 계산합니다.
+  // 발급 이력을 따로 저장하지 않으므로 체크인·회고를 지우거나 고치면 배지와 기록증도 함께 다시 계산됩니다.
+  const PRACTICE_OUTCOMES = ['tried', 'partial'];
+
+  function routineToday(routine, now = new Date()) {
+    return C.dateAt(now.toISOString(), routine.timezone);
+  }
+
+  function practiceDates(routine, from, until) {
+    return [...new Set(routine.checkins
+      .filter(record => PRACTICE_OUTCOMES.includes(record.outcome) && record.localDate >= from && record.localDate <= until)
+      .map(record => record.localDate))].sort();
+  }
+
+  function reflectionMilestone(routine, day, today) {
+    const key = 'day' + day;
+    const start = routine.startLocalDate;
+    const targetDate = C.addDays(start, day);
+    const reflection = routine.reflections[key];
+    const reached = today >= targetDate;
+    let firstDate = null;
+    let lastDate = null;
+    let completedOn = null;
+    if (reflection) {
+      const zone = C.timeZoneFor(routine.timezone);
+      firstDate = C.dateAt(reflection.createdAt, zone);
+      lastDate = C.dateAt(reflection.updatedAt, zone);
+      // 기존 v22처럼 기준일이 지난 뒤 작성하거나, 미리 쓴 회고를 기준일 이후에 다시 저장했을 때 완료로 봅니다.
+      if (firstDate >= targetDate) completedOn = firstDate;
+      else if (lastDate >= targetDate) completedOn = lastDate;
+      if (completedOn && completedOn > today) completedOn = null;
+    }
+    const end = completedOn || (today < start ? start : today);
+    return {
+      key, practice: key, day, start, targetDate, reached, reflected: !!reflection, firstDate, lastDate,
+      early: !!reflection && !completedOn && firstDate < targetDate,
+      status: completedOn ? 'complete' : 'progress', completedOn,
+      period: { start, end }, records: practiceDates(routine, start, end).length,
+    };
+  }
+
+  function milestones(routine, now = new Date()) {
+    const today = routineToday(routine, now);
+    const start = routine.startLocalDate;
+    const asOf = today < start ? start : today;
+    const dates = practiceDates(routine, start, asOf);
+    const third = dates[2] || null;
+    return {
+      today,
+      checkins: routine.checkins.filter(record => record.localDate <= asOf).length,
+      records: dates.length,
+      root3: {
+        key: 'root3', practice: 'root3', start, status: third ? 'complete' : 'progress', completedOn: third,
+        period: { start, end: third || asOf }, records: third ? 3 : dates.length, total: dates.length,
+      },
+      day7: reflectionMilestone(routine, 7, today),
+      day30: reflectionMilestone(routine, 30, today),
+    };
+  }
+
+  // 이전 그린영수증(v22)의 완료 규칙을 그대로 읽습니다.
+  // 3회 시리즈: 같은 이름의 시리즈 기록 3건 · Day+7/30: 시작 후 7/30일이 지난 뒤 남긴 인증 기록.
+  function legacyAchievements(archives) {
+    const list = [];
+    const groups = new Map();
+    for (const archive of archives) {
+      const data = archive.data;
+      if (data.series?.enabled) {
+        const name = (data.series.name || data.action || '').trim();
+        if (name) groups.set(name, [...(groups.get(name) || []), archive]);
+      }
+      for (const day of [7, 30]) {
+        const entry = data['day' + day];
+        if (!entry?.date || !C.validInstant(entry.date)) continue;
+        const done = C.localDate(new Date(entry.date));
+        if (done < C.addDays(archive.localDate, day)) continue;
+        list.push({
+          id: 'archive:' + archive.id + ':day' + day, key: 'day' + day, source: 'archive', title: (data.action || '이전 그린영수증').trim(),
+          completedOn: done, period: { start: archive.localDate, end: done }, records: null,
+          reflected: C.str(entry.reflection, Infinity, 1), archiveId: archive.id,
+        });
+      }
+    }
+    for (const [name, items] of groups) {
+      if (items.length < 3) continue;
+      const sorted = items.slice().sort((a, b) => a.data.startDate.localeCompare(b.data.startDate));
+      list.push({
+        id: 'archive-series:' + name, key: 'root3', source: 'archive', title: name,
+        completedOn: sorted[2].localDate, period: { start: sorted[0].localDate, end: sorted[2].localDate }, records: 3,
+        archiveId: sorted[2].id,
+      });
+    }
+    return list;
+  }
+
+  function achievements(state, now = new Date()) {
+    const found = new Map();
+    for (const routine of state.routines) {
+      const summary = milestones(routine, now);
+      for (const key of C.PRACTICES) {
+        const item = summary[key];
+        if (item.status !== 'complete') continue;
+        const id = routine.id + ':' + key;
+        found.set(id, {
+          id, key, source: 'routine', routineId: routine.id, title: routine.name, programCode: routine.programCode,
+          completedOn: item.completedOn, period: item.period, records: item.records,
+          reflected: key === 'root3' ? undefined : item.reflected,
+        });
+      }
+    }
+    for (const item of legacyAchievements(state.archives)) if (!found.has(item.id)) found.set(item.id, item);
+    return [...found.values()].sort((a, b) => b.completedOn.localeCompare(a.completedOn) || a.id.localeCompare(b.id));
+  }
+
   globalThis.ReesgModel = Object.freeze({
     LEGACY_KEY, BACKUP_LIMIT, ROUTINE_LIMIT, CHECKIN_LIMIT, SOURCES, STATES, FREQUENCIES, GOALS,
     OUTCOMES, EMOTIONS, COLORS, STAGES, WEEKDAYS, card, emotionLabels, validFrequency, validateRoutine,
     newRoutine, recordCheckin, recordReflection, viewablePhoto, emptyState, migrationSummary, prepareMigration,
     mergeLegacy, parseBackup, backup, checkCapacity, reflectionTiming, weeklySummary,
+    PRACTICE_OUTCOMES, routineToday, practiceDates, milestones, legacyAchievements, achievements,
   });
 })();

@@ -1,4 +1,4 @@
-/* RE:ESG 마음루틴 v3.0.0-beta */
+/* RE:ESG 마음루틴 v3.1.1 */
 :root {
   color-scheme: light;
   --bg: #f7f8f2;
@@ -186,6 +186,43 @@ dialog::backdrop { background: #17291fb3; }
 .receipt h2 { font-size: 1.52rem; }
 .flat-list { padding-left: 20px; }
 a.tiny-link { min-height: 44px; display: inline-flex; align-items: center; }
+/* v3.1.0 나의 실천 여정 */
+.badge-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.badge-tile { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: start; padding: 16px; border: 1.5px dashed #b9c8b6; border-radius: 16px; background: var(--paper); }
+.badge-tile.earned { border-style: solid; border-color: #8fae94; background: #f2f6ec; }
+.badge-art { display: grid; place-items: center; width: 76px; height: 76px; border-radius: 50%; background: #e9efe2; flex: none; }
+.badge-tile.earned .badge-art { background: #e2ecdb; box-shadow: inset 0 0 0 2px #b7cdb5; }
+.badge-copy { display: grid; gap: 3px; min-width: 0; }
+.badge-state { font-weight: 800; font-size: .9rem; color: #5b6a5f; }
+.badge-tile.earned .badge-state { color: var(--pine); }
+.badge-rule { font-size: .78rem; }
+.badge-icon { display: block; flex: none; }
+.badge-grid + p { margin-top: 10px; }
+.journey-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.journey-card { display: grid; gap: 10px; align-content: start; }
+.journey-head { display: grid; gap: 4px; }
+.milestones { list-style: none; padding: 0; display: grid; gap: 0; }
+.milestone { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
+.milestone:first-child { border-top: 0; padding-top: 2px; }
+.milestone-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.milestone .definition { gap: 3px; }
+.milestone .definition div { grid-template-columns: minmax(64px, .26fr) minmax(0, 1fr); font-size: .88rem; }
+.resting { margin-top: 10px; }
+.achievements { list-style: none; padding: 0; display: grid; gap: 0; margin-top: 12px; }
+.achievement { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.achievement-art { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; background: #e7eee2; }
+.achievement-copy { display: grid; gap: 3px; min-width: 0; }
+.achievement-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.institution { margin-top: 32px; display: grid; gap: 4px; }
+.institution .form-fields { gap: 10px; }
+.practice-footnote { margin-top: 18px; }
+.certificate { text-align: left; }
+.certificate-badge { display: grid; place-items: center; width: 118px; height: 118px; margin: 6px auto 2px; border-radius: 50%; background: #e6ede0; }
+.certificate h1, .certificate h3 { text-align: center; }
+.certificate > p:nth-of-type(3) { text-align: center; }
+.certificate-philosophy { font-family: var(--serif); font-weight: 700; color: var(--pine); border-top: 1px solid #c6d4c4; padding-top: 10px; }
+.certificate-note { border-top: 1px dashed #c6d4c4; padding-top: 8px; }
+.copy-buffer { position: fixed; top: 0; left: -9999px; width: 1px; height: 1px; opacity: 0; }
 @media (max-width: 860px) {
   .shell { width: calc(100% - 38px); }
   .hero-copy { padding: 33px; }
@@ -217,6 +254,18 @@ a.tiny-link { min-height: 44px; display: inline-flex; align-items: center; }
   .form-row, .definition div { grid-template-columns: minmax(0, 1fr); gap: 5px; }
   .form-row { gap: 11px; }
   .receipt { padding: 13px; }
+  .badge-grid, .journey-grid { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  .badge-tile { padding: 12px; }
+  .badge-art { width: 64px; height: 64px; }
+  .milestone .definition div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+@media (min-width: 621px) and (max-width: 1000px) {
+  .badge-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 430px) {
+  .masthead-row { flex-wrap: wrap; row-gap: 0; padding-bottom: 6px; }
+  .navigation { width: 100%; justify-content: space-between; margin-top: -4px; }
+  .navigation button { padding-inline: 6px; font-size: .88rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .001s !important; transition-duration: .001s !important; }
@@ -228,4 +277,6 @@ a.tiny-link { min-height: 44px; display: inline-flex; align-items: center; }
   body.printing #print-card { display: block !important; }
   #print-card .receipt { background: #fff; color: #1d2a21; border: 1px solid #a9bdad; padding: 12mm; border-radius: 0; }
   #print-card .definition div { grid-template-columns: 35mm 1fr; break-inside: avoid; }
+  #print-card .certificate { break-inside: avoid; }
+  #print-card .certificate-badge { background: #fff; border: 1px solid #c6d4c4; }
 }

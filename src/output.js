@@ -1,4 +1,4 @@
-/* RE:ESG 마음루틴 v3.0.1-beta · 기록카드와 파일 */
+/* RE:ESG 마음루틴 v3.1.1 · 기록카드·실천 기록증과 파일 */
 (() => {
   'use strict';
 
@@ -51,7 +51,30 @@
     };
   }
 
+  function practiceReceipt(payload) {
+    const complete = payload.status === 'complete';
+    const period = payload.period ? LONG_DATE(payload.period.start) + ' ~ ' + LONG_DATE(payload.period.end) : '';
+    return {
+      practice: payload.practice,
+      brand: payload.shareScope === 'workshop' ? '참여자 자율 제출 실천 요약' : 'RE:ESG 마음루틴 실천 요약',
+      title: complete ? C.BADGES[payload.practice] : C.PRACTICE_LABELS[payload.practice] + ' · 진행 중',
+      lines: visible([
+        ['실천 유형', C.PRACTICE_LABELS[payload.practice]],
+        ['완료 여부', complete ? '완료' : '진행 중'],
+        ['기간 중 실천 기록', payload.records + '회 (해봄·일부 해봄)'],
+        ['회고 작성', payload.reflected === undefined ? '' : payload.reflected ? '작성함' : '작성 전'],
+        ['완료일', complete ? LONG_DATE(payload.completedOn) : ''],
+        ['실천 기간', period],
+        ['프로그램 코드', payload.programCode],
+        ['참여자 임의 코드', payload.participantCode],
+        ['요약 생성 시각', C.when(payload.generatedAt)],
+        ['자료 구분', C.SELF_REPORT],
+      ]),
+    };
+  }
+
   function sharedReceipt(payload) {
+    if (payload.v === 3) return practiceReceipt(payload);
     if (payload.v === 2) {
       return {
         brand: payload.shareScope === 'workshop' ? '참여자 자율 제출 기록' : 'RE:ESG 마음루틴 기록카드',
@@ -83,6 +106,68 @@
         ...(day ? [['자료 구분', C.SELF_REPORT]] : []),
       ]),
     };
+  }
+
+  // ---- v3.1.0 실천 기록증 (공인 인증서·수료증이 아닌 개인 기록 출력물)
+  const CERTIFICATE = Object.freeze({
+    title: 'RE:ESG 마음루틴 실천 기록증',
+    subtitle: 'RE:ESG Personal Practice Record',
+    philosophy: '작은 실천들이 모여 나만의 삶에 뿌리를 내립니다.',
+    structure: 'E 감정 인식 · S 자기 이해 · G 뿌리내림 · RE 다시 나에게',
+    note: '이 기록증은 참여자가 직접 기록한 실천 경험을 바탕으로 생성되었습니다. 전문기관의 평가, 심리적 효과 검증 또는 공인 인증을 의미하지 않습니다.',
+  });
+  // v3.1.1: 7일·30일 배지는 매일 기록 횟수가 아니라 기준일 이후 회고로 확인하므로 그 뜻이 드러나게 적습니다.
+  const BADGE_MEANINGS = Object.freeze({
+    root3: '일상의 작은 행동을 세 번 실천한 경험',
+    day7: '7일의 여정을 돌아본 경험',
+    day30: '30일의 여정을 돌아보고 삶과 연결한 경험',
+  });
+  const BADGE_BASIS = Object.freeze({
+    root3: '서로 다른 날의 해봄·일부 해봄 기록 3회',
+    day7: '시작 7일 뒤 저장한 회고 (7회 실천 아님)',
+    day30: '시작 30일 뒤 저장한 회고 (30회 실천 아님)',
+  });
+
+  function recordCount(achievement) {
+    if (achievement.records == null) return '이전 그린영수증 인증 기록';
+    return achievement.records + '회' + (achievement.source === 'archive' ? ' (이전 시리즈 기록)' : ' (해봄·일부 해봄)');
+  }
+
+  function cleanNickname(value) {
+    const text = String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
+    C.invariant(Array.from(text).length <= 20, '닉네임은 20자까지 적을 수 있어요.');
+    C.invariant(!/@|\d{3,}[-\s.]?\d{3,}/.test(text), '닉네임에는 이메일이나 전화번호를 쓰지 말아 주세요.');
+    return text;
+  }
+
+  function certificate(achievement, options = {}) {
+    const nickname = cleanNickname(options.nickname);
+    return {
+      key: achievement.key,
+      brand: CERTIFICATE.title,
+      subtitle: CERTIFICATE.subtitle,
+      badge: C.BADGES[achievement.key],
+      meaning: BADGE_MEANINGS[achievement.key],
+      lines: visible([
+        ['실천 배지', C.BADGES[achievement.key]],
+        ['실천 유형', C.PRACTICE_LABELS[achievement.key]],
+        ['실천 기간', LONG_DATE(achievement.period.start) + ' ~ ' + LONG_DATE(achievement.period.end)],
+        ['기간 중 실천 기록', recordCount(achievement)],
+        ['확인 기준', BADGE_BASIS[achievement.key]],
+        ['완료일', LONG_DATE(achievement.completedOn)],
+        ['닉네임', nickname],
+        ['루틴', options.includeTitle ? achievement.title : ''],
+      ]),
+      philosophy: CERTIFICATE.philosophy,
+      structure: CERTIFICATE.structure,
+      address: C.SITE,
+      note: CERTIFICATE.note,
+    };
+  }
+
+  function certificateText(card) {
+    return [card.brand + ' · ' + card.subtitle, ...card.lines.map(([label, value]) => label + ': ' + value),
+      card.philosophy, card.address, card.note].join('\n');
   }
 
   function canvasLines(ctx, text, width) {
@@ -145,6 +230,104 @@
     }
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     C.invariant(blob?.size, '기록카드 이미지를 만들지 못했어요.');
+    return blob;
+  }
+
+  // 배지 그림은 화면의 SVG와 같은 경로 자료(64×64)를 씁니다.
+  function drawBadge(ctx, shapes, x, y, size) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(size / 64, size / 64);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const shape of shapes) {
+      const path = new Path2D(shape.d);
+      if (shape.fill) {
+        ctx.fillStyle = shape.fill;
+        ctx.fill(path);
+      }
+      if (shape.stroke) {
+        ctx.strokeStyle = shape.stroke;
+        ctx.lineWidth = shape.width || 2;
+        ctx.stroke(path);
+      }
+    }
+    ctx.restore();
+  }
+
+  async function certificatePng(card, shapes) {
+    await document.fonts?.ready;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    C.invariant(ctx, '이 브라우저에서 기록증 이미지를 만들 수 없습니다.');
+    const width = 1080;
+    const left = 96;
+    const textWidth = width - left * 2;
+    const sans = '"Noto Sans KR","Noto Sans CJK KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+    const serif = '"Noto Serif KR","Noto Serif CJK KR",Batang,serif';
+    // v3.1.1: 항목 수·줄바꿈을 먼저 재고 높이를 정합니다(기본 1080×1350, 항목이 많으면 아래로만 늘어남).
+    // 이전에는 닉네임과 루틴 이름을 함께 넣으면 철학 문구와 주소가 겹칠 수 있었습니다.
+    ctx.font = '32px ' + sans;
+    const rows = card.lines.filter(([label]) => label !== '실천 배지')
+      .map(([label, value]) => [label, canvasLines(ctx, value, textWidth - 240).slice(0, 2)]);
+    ctx.font = '22px ' + sans;
+    const notes = canvasLines(ctx, card.note, textWidth);
+    const rowsEnd = 668 + rows.reduce((sum, [, lines]) => sum + 20 + 38 * lines.length, 0);
+    const footer = Math.max(rowsEnd + 8, 1000);
+    const height = Math.max(1350, footer + 180 + (notes.length - 1) * 32 + 58);
+    canvas.width = width;
+    canvas.height = height;
+    ctx.fillStyle = '#f4f7ed';
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = '#b3c5b2';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(30, 30, width - 60, height - 60);
+    ctx.fillStyle = '#214c3b';
+    ctx.font = '700 34px ' + serif;
+    ctx.fillText(card.brand, left, 118, textWidth);
+    ctx.fillStyle = '#4b6151';
+    ctx.font = '26px ' + sans;
+    ctx.fillText(card.subtitle, left, 160, textWidth);
+    ctx.fillStyle = '#e6ede0';
+    ctx.beginPath();
+    ctx.arc(width / 2, 318, 112, 0, Math.PI * 2);
+    ctx.fill();
+    drawBadge(ctx, shapes, width / 2 - 88, 230, 176);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#1e392a';
+    ctx.font = '700 64px ' + serif;
+    ctx.fillText(card.badge, width / 2, 520, textWidth);
+    ctx.fillStyle = '#4b6151';
+    ctx.font = '30px ' + sans;
+    ctx.fillText(card.meaning, width / 2, 572, textWidth);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#b3c5b2';
+    ctx.fillRect(left, 612, textWidth, 2);
+    let y = 668;
+    for (const [label, lines] of rows) {
+      ctx.font = '700 24px ' + sans;
+      ctx.fillStyle = '#4b6151';
+      ctx.fillText(label, left, y, 228);
+      ctx.font = '32px ' + sans;
+      ctx.fillStyle = '#1e392a';
+      lines.forEach((line, index) => ctx.fillText(line, left + 240, y + index * 38, textWidth - 240));
+      y += 20 + 38 * lines.length;
+    }
+    ctx.fillStyle = '#b3c5b2';
+    ctx.fillRect(left, footer, textWidth, 2);
+    ctx.fillStyle = '#214c3b';
+    ctx.font = '700 30px ' + serif;
+    ctx.fillText(card.philosophy, left, footer + 52, textWidth);
+    ctx.fillStyle = '#4b6151';
+    ctx.font = '24px ' + sans;
+    ctx.fillText(card.structure, left, footer + 90, textWidth);
+    ctx.fillStyle = '#214c3b';
+    ctx.font = '22px ' + sans;
+    ctx.fillText(card.address, left, footer + 140, textWidth);
+    ctx.fillStyle = '#526257';
+    notes.forEach((line, index) => ctx.fillText(line, left, footer + 180 + index * 32, textWidth));
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    C.invariant(blob?.size, '기록증 이미지를 만들지 못했어요.');
     return blob;
   }
 
@@ -213,6 +396,7 @@
   }
 
   globalThis.ReesgOutput = Object.freeze({
-    cardLabel, reflectionDates, reflectionRows, privateReceipt, sharedReceipt, png, personalCSV, calendar,
+    cardLabel, reflectionDates, reflectionRows, privateReceipt, sharedReceipt, practiceReceipt, png, personalCSV, calendar,
+    CERTIFICATE, BADGE_MEANINGS, BADGE_BASIS, certificate, certificateText, certificatePng, cleanNickname,
   });
 })();
